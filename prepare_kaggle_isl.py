@@ -1,4 +1,4 @@
-"""Prepare Kaggle ISL video dataset with recording-group split.
+r"""Prepare Kaggle ISL video dataset with recording-group split.
 
 Usage:
 python prepare_kaggle_isl.py "D:\\New folder\\archive\\Video_Dataset\\Video_Dataset"

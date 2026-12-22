@@ -21,7 +21,13 @@ def train(language, manifest, minimum=5):
         rows = list(csv.DictReader(file))
     if not rows:
         raise ValueError('Manifest is empty. Real, labelled videos are required.')
-    required = {'path', 'label', 'signer', 'split'}
+    required = {'path', 'label', 'split'}
+    has_signer = 'signer' in rows[0]
+    has_group = 'group' in rows[0]
+    if not (has_signer or has_group):
+        raise ValueError('Manifest must have signer or group for leakage-safe splitting.')
+    key_col = 'signer' if has_signer else 'group'
+    required.add(key_col)
     if not required.issubset(rows[0]):
         raise ValueError(f'Manifest requires columns {sorted(required)}')
     seen = collections.defaultdict(set)
@@ -31,9 +37,9 @@ def train(language, manifest, minimum=5):
                 raise ValueError(f'Missing {col}: {row}')
         if row['split'] not in ('train', 'test'):
             raise ValueError(f'Only train/test splits supported: {row["split"]}')
-        seen[row['split']].add(row['signer'])
+        seen[row['split']].add(row[key_col])
     if seen['train'] & seen['test']:
-        raise ValueError('Signer leakage! One signer appears in both splits.')
+        raise ValueError('Data leakage: the same '+key_col+' appears in both splits.')
     data = {'train': ([], []), 'test': ([], [])}
     for idx, row in enumerate(rows, 1):
         path = manifest.parent / row['path']
@@ -71,9 +77,9 @@ def train(language, manifest, minimum=5):
         'test_clips': len(y_test),
         'classes': classes,
         'class_count': len(classes),
-        'signer_disjoint': True,
-        'train_signers': len(seen['train']),
-        'test_signers': len(seen['test']),
+        'evaluation_level': 'signer-disjoint' if has_signer else 'recording-group-disjoint (signer identities unknown)',
+        'train_groups': len(seen['train']),
+        'test_groups': len(seen['test']),
         'accuracy': float(accuracy_score(y_test, predictions)),
         'macro_f1': float(f1_score(y_test, predictions, average='macro', zero_division=0)),
         'per_class': classification_report(y_test, predictions, labels=classes,

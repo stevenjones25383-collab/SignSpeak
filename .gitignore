@@ -1,0 +1,9 @@
+# Keep restricted or private sign videos and local trained models off public GitHub
+datasets/
+models/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.log

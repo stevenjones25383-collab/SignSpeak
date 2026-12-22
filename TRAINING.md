@@ -73,3 +73,17 @@ The current baseline is a **Random Forest using sampled pose, hand and face land
 ## Current status
 
 Training pipeline and validation helper are available. **No genuine ISL/ASL/BSL videos or trained weights are provided.** Neither sign vocabulary count nor model accuracy is claimed until genuine clips have been trained and evaluated.
+
+## WLASL metadata importer (ASL)
+
+Once you have lawfully obtained WLASL metadata and video files from the [official WLASL repository](https://github.com/dxli94/WLASL), place the actual clips named by their video IDs (e.g. `00001.mp4`) in `datasets/wlasl_videos`, then run:
+
+```cmd
+python import_wlasl.py --metadata WLASL_v0.3.json --videos datasets/wlasl_videos --output datasets/asl.csv --max-classes 100
+python train.py ASL datasets/asl.csv
+python server.py
+```
+
+The importer reads genuine WLASL glosses, signer IDs and official split metadata, excludes potential signer leakage, and **refuses to train** if too few independent clips are available. For ISL and BSL, use the locally accessible, permitted videos in the signer/label directory layout with `prepare_dataset.py`, then train the generated manifests.
+
+**Deployment note:** Trained `.joblib` files run with your **local Python server**, not on static GitHub Pages. The online webcam website will continue to show only the built-in gesture engine until a separately hosted inference service or a compatible browser model is deployed and validated.

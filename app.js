@@ -16,15 +16,15 @@ selector.onchange=()=>{trainedLanguage=selector.value;trainedResult=null;candida
 const captureCanvas=document.createElement('canvas');captureCanvas.width=480;captureCanvas.height=360;
 function requestPrediction(now){
  if(isGitHubPages && trainedLanguage==='ISL'){
-  if(pending||now-lastRequest<180)return;
+  if(pending||now-lastRequest<100)return;
   if(!trainedResult)trainedResult={status:'Loading trained ISL model...',time:now};
   pending=true;lastRequest=now;
   const token=session;
-  if(!browserISLPromise)browserISLPromise=import('./isl-browser.js?v=5').then(m=>m.createBrowserISL());
+  if(!browserISLPromise)browserISLPromise=import('./isl-browser.js?v=6').then(m=>m.createBrowserISL());
   // Show model initialization failures immediately, instead of only showing
   // a hand skeleton from the unrelated basic gesture tracker.
   browserISLPromise.then(engine=>engine.predict(video))
-   .then(result=>{if(token===session){islErrorCount=0;trainedResult={...result,time:performance.now()}}})
+   .then(result=>{if(token===session){islErrorCount=0;trainedResult={...result,time:performance.now()};$('error').textContent='';}})
    .catch(e=>{if(token===session){islErrorCount++;trainedResult={error:e.message,status:'ISL browser AI error',time:performance.now()};$('error').textContent='ISL translation failed: '+e.message+' — Tracking works separately; the trained AI is not running.';console.error('ISL browser recognition:',e)}})
    .finally(()=>{pending=false});
   return;
@@ -142,7 +142,7 @@ async function start(){
     if(token!==epoch)return;
     if(isGitHubPages&&trainedLanguage==='ISL'){
       $('detail').textContent='Loading trained ISL model (separate from basic hand tracking)...';
-      if(!browserISLPromise)browserISLPromise=import('./isl-browser.js?v=5').then(m=>m.createBrowserISL());
+      if(!browserISLPromise)browserISLPromise=import('./isl-browser.js?v=6').then(m=>m.createBrowserISL());
       browserISLPromise.then(()=>{$('detail').textContent='Trained ISL model loaded. Collecting 24 frames...' })
        .catch(e=>{$('error').textContent='ISL translation initialization failed: '+e.message;
          $('detail').textContent='ISL AI error: '+e.message});

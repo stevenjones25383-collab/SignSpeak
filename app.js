@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id),video=$('video'),canvas=$('overlay'),ctx
 let trainedLanguage='', trainedResult=null, pending=false, lastRequest=0, session=crypto.randomUUID();
 const isGitHubPages=location.hostname.endsWith('.github.io');
 let browserISLPromise=null;
+let islErrorCount=0;
 const selector=document.createElement('select'); selector.setAttribute('aria-label','Recognition language'); selector.append(new Option('Basic gestures','')); $('voice').parentElement.after(selector);
 if(isGitHubPages){
  selector.append(new Option('ISL • 61 trained signs (browser)','ISL'));
@@ -19,10 +20,12 @@ function requestPrediction(now){
   if(!trainedResult)trainedResult={status:'Loading trained ISL model...',time:now};
   pending=true;lastRequest=now;
   const token=session;
-  if(!browserISLPromise)browserISLPromise=import('./isl-browser.js?v=4').then(m=>m.createBrowserISL());
+  if(!browserISLPromise)browserISLPromise=import('./isl-browser.js?v=5').then(m=>m.createBrowserISL());
+  // Show model initialization failures immediately, instead of only showing
+  // a hand skeleton from the unrelated basic gesture tracker.
   browserISLPromise.then(engine=>engine.predict(video))
-   .then(result=>{if(token===session)trainedResult={...result,time:performance.now()}})
-   .catch(e=>{if(token===session)trainedResult={error:e.message,status:'ISL browser AI error',time:performance.now()};console.error('ISL browser recognition:',e)})
+   .then(result=>{if(token===session){islErrorCount=0;trainedResult={...result,time:performance.now()}}})
+   .catch(e=>{if(token===session){islErrorCount++;trainedResult={error:e.message,status:'ISL browser AI error',time:performance.now()};$('error').textContent='ISL translation failed: '+e.message+' — Tracking works separately; the trained AI is not running.';console.error('ISL browser recognition:',e)}})
    .finally(()=>{pending=false});
   return;
  }
@@ -137,6 +140,13 @@ async function start(){
       }
     }
     if(token!==epoch)return;
+    if(isGitHubPages&&trainedLanguage==='ISL'){
+      $('detail').textContent='Loading trained ISL model (separate from basic hand tracking)...';
+      if(!browserISLPromise)browserISLPromise=import('./isl-browser.js?v=5').then(m=>m.createBrowserISL());
+      browserISLPromise.then(()=>{$('detail').textContent='Trained ISL model loaded. Collecting 24 frames...' })
+       .catch(e=>{$('error').textContent='ISL translation initialization failed: '+e.message;
+         $('detail').textContent='ISL AI error: '+e.message});
+    }
     $('status').textContent=isGitHubPages&&trainedLanguage==='ISL'?'Live • ISL browser AI':'Live • local AI';
     lastVideo=-1;
     loop();
@@ -148,5 +158,5 @@ async function start(){
     }
   }
 }
-function loop(){if(!stream)return;try{if(video.readyState>=2&&video.currentTime!==lastVideo){lastVideo=video.currentTime;let now=performance.now(),r=recognizer.recognizeForVideo(video,now),hands=r.landmarks||[];canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.strokeStyle='#69e4ce';ctx.lineWidth=3;for(let h of hands){for(let [a,b] of bones){ctx.beginPath();ctx.moveTo(h[a].x*canvas.width,h[a].y*canvas.height);ctx.lineTo(h[b].x*canvas.width,h[b].y*canvas.height);ctx.stroke()}}latest=hands.length?{hands,f:feature(hands,r.handedness)}:null;requestPrediction(now);let name=latest?match(latest.f,library):null;let g=r.gestures?.[0]?.[0];if(!name&&hands.length===1){let key=g?.score>=.50&&poses[g.categoryName]?g.categoryName:geometricPose(hands[0]);if(key&&poses[key])name=poses[key][0];}if(trainedLanguage)name=trainedResult&&now-trainedResult.time<1500?trainedResult.name:null;name=name||'';if(name!==candidate){candidate=name;since=now}if(now-since>=120){if(!name)locked='';else if(name!==locked){locked=name;if(!$('live').hidden){$('output').value+=($('output').value?' ':'')+name;if($('auto').checked)say(name)}}}$('prediction').textContent=name|| (trainedLanguage&&trainedResult?.error?'ISL AI unavailable':trainedLanguage&&trainedResult?.candidate?'Possible sign: '+trainedResult.candidate:trainedLanguage?'Collecting ISL movement':hands.length?'Unrecognized pose':'Waiting for a sign');$('detail').textContent=trainedLanguage?((trainedResult?.status||'Connecting to trained ISL model')+(trainedResult?.frames!=null?' • '+trainedResult.frames+'/24 frames':'')+(trainedResult?.candidate?' • Candidate: '+trainedResult.candidate+' ('+Math.round((trainedResult.confidence||0)*100)+'% confidence)':'')+(trainedResult?.stableCount!=null?' • Stability '+trainedResult.stableCount+'/3':'')+(trainedResult?.error?' • Error: '+trainedResult.error:'')):hands.length+' hand(s) detected • '+(g?.categoryName||'No model label')+' '+(g?Math.round(g.score*100)+'%':'');$('captureStatus').textContent=hands.length+' hand(s) tracked'+(isGitHubPages&&trainedLanguage==='ISL'?' • ISL model: '+(trainedResult?.status||'Loading'):'');if(!$('train').hidden)$('preview').replaceChildren(svg(hands));frames++;if(now-clock>=1000){$('fps').textContent=frames+' frames/s';frames=0;clock=now}}raf=requestAnimationFrame(loop)}catch(e){stop();$('error').textContent='Recognition error: '+e.message}}
+function loop(){if(!stream)return;try{if(video.readyState>=2&&video.currentTime!==lastVideo){lastVideo=video.currentTime;let now=performance.now(),r=recognizer.recognizeForVideo(video,now),hands=r.landmarks||[];canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.strokeStyle='#69e4ce';ctx.lineWidth=3;for(let h of hands){for(let [a,b] of bones){ctx.beginPath();ctx.moveTo(h[a].x*canvas.width,h[a].y*canvas.height);ctx.lineTo(h[b].x*canvas.width,h[b].y*canvas.height);ctx.stroke()}}latest=hands.length?{hands,f:feature(hands,r.handedness)}:null;requestPrediction(now);let name=latest?match(latest.f,library):null;let g=r.gestures?.[0]?.[0];if(!name&&hands.length===1){let key=g?.score>=.50&&poses[g.categoryName]?g.categoryName:geometricPose(hands[0]);if(key&&poses[key])name=poses[key][0];}if(trainedLanguage)name=trainedResult&&now-trainedResult.time<1500?trainedResult.name:null;name=name||'';if(name!==candidate){candidate=name;since=now}if(now-since>=120){if(!name)locked='';else if(name!==locked){locked=name;if(!$('live').hidden){$('output').value+=($('output').value?' ':'')+name;if($('auto').checked)say(name)}}}$('prediction').textContent=name||(trainedLanguage&&trainedResult?.error?'ISL AI error':trainedLanguage&&trainedResult?.candidate?'Possible sign: '+trainedResult.candidate:trainedLanguage?'ISL model starting...':hands.length?'Unrecognized pose':'Waiting for a sign');$('detail').textContent=trainedLanguage?((trainedResult?.status||'Connecting to trained ISL model')+(trainedResult?.frames!=null?' • '+trainedResult.frames+'/24 frames':'')+(trainedResult?.candidate?' • Candidate: '+trainedResult.candidate+' ('+Math.round((trainedResult.confidence||0)*100)+'% confidence)':'')+(trainedResult?.stableCount!=null?' • Stability '+trainedResult.stableCount+'/3':'')+(trainedResult?.error?' • Error: '+trainedResult.error:'')):hands.length+' hand(s) detected • '+(g?.categoryName||'No model label')+' '+(g?Math.round(g.score*100)+'%':'');$('captureStatus').textContent=hands.length+' hand(s) tracked'+(isGitHubPages&&trainedLanguage==='ISL'?' • ISL model: '+(trainedResult?.status||'Loading'):'');if(!$('train').hidden)$('preview').replaceChildren(svg(hands));frames++;if(now-clock>=1000){$('fps').textContent=frames+' frames/s';frames=0;clock=now}}raf=requestAnimationFrame(loop)}catch(e){stop();$('error').textContent='Recognition error: '+e.message}}
 $('start').onclick=start;$('stop').onclick=stop;$('speak').onclick=()=>say($('output').value);$('clear').onclick=()=>{$('output').value='';window.speechSynthesis?.cancel()};$('capture').onclick=()=>{if(!latest){$('trainMessage').textContent='Show a hand first.';return}if(examples.length&&examples[0].f.length!==latest.f.length){$('trainMessage').textContent='Keep the same number of hands.';return}examples.push(structuredClone(latest));$('samples').textContent=examples.length+' examples';$('trainMessage').textContent='Captured. Change angle slightly.'};$('reset').onclick=()=>{examples=[];$('samples').textContent='0 examples'};$('save').onclick=()=>{let name=$('word').value.trim();if(!name||examples.length<8){$('trainMessage').textContent='Enter a name and capture at least 8 examples.';return}library=library.filter(x=>x.name.toLowerCase()!==name.toLowerCase());library.push({name,examples:examples.map(x=>x.f),hands:examples[0].hands});persist();render();$('reset').click();$('trainMessage').textContent='Saved. Try the sign in Translator.'};window.addEventListener('pagehide',stop);

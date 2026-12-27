@@ -93,22 +93,23 @@ export async function createBrowserISL(){
    result=null;
    await holistic.send({image:canvas});
    if(!result)throw new Error('MediaPipe Holistic returned no result');
-   const detected=Boolean(result.leftHandLandmarks||result.rightHandLandmarks);
+   const hands=[result.leftHandLandmarks,result.rightHandLandmarks].filter(Boolean);
+   const detected=hands.length>0;
    if(!detected){
     if(++misses>=12)buffer.length=0;
-    return {name:null,status:'No hands detected by ISL AI',frames:buffer.length,hand_detected:false};
+    return {name:null,status:'No hands detected by ISL AI',frames:buffer.length,hand_detected:false,hands};
    }
    misses=0;
    buffer.push(vector(result));
    if(buffer.length>24)buffer.shift();
    if(buffer.length<24)
-    return {name:null,status:'Collecting ISL movement',frames:buffer.length,hand_detected:true};
+    return {name:null,status:'Collecting ISL movement',frames:buffer.length,hand_detected:true,hands};
    const features=new Float32Array(5976);
    for(let i=0;i<24;i++)features.set(buffer[i],i*249);
    const score=classify(model,features);
    const accepted=score.confidence>=0.65&&score.margin>=0.12;
    return {name:accepted?score.candidate:null,status:accepted?'ISL recognized':'Low confidence – perform a complete sign',
-    ...score,frames:24,hand_detected:true};
+    ...score,frames:24,hand_detected:true,hands};
   },
   reset(){buffer.length=0;misses=0;},
   close(){holistic.close();}

@@ -22,7 +22,9 @@ jobs:
       - name: Prepare browser-based website
         run: |
           mkdir -p _site
-          cp index.html style.css app.js engine.js _site/
+          cp index.html style.css app.js engine.js isl-browser.js isl-model.b64 _site/
+          test -s _site/isl-browser.js
+          test -s _site/isl-model.b64
           touch _site/.nojekyll
       - name: Configure Pages
         uses: actions/configure-pages@v5

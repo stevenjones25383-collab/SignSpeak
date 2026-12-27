@@ -85,7 +85,7 @@ export async function createBrowserISL(){
  holistic.onResults(r=>{result=r;});
  const canvas=document.createElement('canvas');canvas.width=480;canvas.height=360;
  const ctx=canvas.getContext('2d');
- const buffer=[];let misses=0;
+ const buffer=[];let misses=0;let lastCandidate='',stableCount=0;
  return {
   async predict(video){
    if(!video.videoWidth||!video.videoHeight)return {status:'Waiting for camera',name:null};
@@ -107,11 +107,17 @@ export async function createBrowserISL(){
    const features=new Float32Array(5976);
    for(let i=0;i<24;i++)features.set(buffer[i],i*249);
    const score=classify(model,features);
-   const accepted=score.confidence>=0.65&&score.margin>=0.12;
-   return {name:accepted?score.candidate:null,status:accepted?'ISL recognized':'Low confidence – perform a complete sign',
-    ...score,frames:24,hand_detected:true,hands};
+   // Require a stable prediction before generating words and speech.
+   // The held-out video confidence thresholds are not calibrated for live webcam data.
+   const eligible=score.confidence>=0.40&&score.margin>=0.05;
+   stableCount=eligible?(score.candidate===lastCandidate?stableCount+1:1):0;
+   lastCandidate=score.candidate;
+   const accepted=eligible&&stableCount>=3;
+   return {name:accepted?score.candidate:null,
+    status:accepted?'ISL recognized':eligible?'Checking sign consistency':'Low confidence – candidate only',
+    ...score,stableCount,accepted,frames:24,hand_detected:true,hands};
   },
-  reset(){buffer.length=0;misses=0;},
+  reset(){buffer.length=0;misses=0;lastCandidate='';stableCount=0;},
   close(){holistic.close();}
  };
 }

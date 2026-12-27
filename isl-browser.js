@@ -1,16 +1,33 @@
 // Browser-only inference for the user's exported ISL RandomForest.
 // Expects isl-model.b64, generated from ISL.joblib by export_isl_browser.py.
 // No webcam frames or landmarks leave the device.
-const HOLISTIC_CDN='https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629';
+const HOLISTIC_SOURCES=[
+ 'https://cdn.jsdelivr.net/npm/@mediapipe/holistic@0.5.1675471629',
+ 'https://unpkg.com/@mediapipe/holistic@0.5.1675471629'
+];
 const FACE_INDICES=[13,14,61,291,70,300,159,386];
-function loadScript(src) {
+function insertScript(src){
  return new Promise((resolve,reject)=>{
-  if(window.Holistic)return resolve();
-  const script=document.createElement('script');
-  script.src=src;script.crossOrigin='anonymous';
-  script.onload=resolve;script.onerror=()=>reject(new Error('MediaPipe Holistic could not load from CDN'));
-  document.head.append(script);
+  const el=document.createElement('script');el.src=src;el.crossOrigin='anonymous';
+  el.onload=()=>resolve();el.onerror=()=>{el.remove();reject(new Error('Could not fetch '+src));};
+  document.head.append(el);
  });
+}
+async function makeHolistic(){
+ let previousError;
+ for(const base of HOLISTIC_SOURCES){
+  try{
+   if(!window.Holistic)await insertScript(base+'/holistic.js');
+   if(typeof window.Holistic!=='function')throw new Error('Holistic script did not register');
+   const holistic=new window.Holistic({locateFile:file=>base+'/'+file});
+   holistic.setOptions({modelComplexity:0,smoothLandmarks:true,
+     enableSegmentation:false,refineFaceLandmarks:false,
+     minDetectionConfidence:0.5,minTrackingConfidence:0.5});
+   if(typeof holistic.initialize==='function')await holistic.initialize();
+   return holistic;
+  }catch(e){previousError=e;console.error('ISL Holistic initialization:',base,e);}
+ }
+ throw new Error('ISL body/hand model could not initialize: '+(previousError?.message||'unknown error'));
 }
 async function loadForest(){
  const response=await fetch('./isl-model.b64?v=1');
@@ -77,10 +94,8 @@ function classify(model,features){
  return {candidate:model.classes[index],confidence:best,margin:best-second};
 }
 export async function createBrowserISL(){
- const [model]=await Promise.all([loadForest(),loadScript(HOLISTIC_CDN+'/holistic.js')]);
- const holistic=new window.Holistic({locateFile:file=>HOLISTIC_CDN+'/'+file});
- holistic.setOptions({modelComplexity:0,smoothLandmarks:true,enableSegmentation:false,
-  refineFaceLandmarks:false,minDetectionConfidence:0.5,minTrackingConfidence:0.5});
+ const model=await loadForest();
+ const holistic=await makeHolistic();
  let result=null;
  holistic.onResults(r=>{result=r;});
  const canvas=document.createElement('canvas');canvas.width=480;canvas.height=360;
@@ -96,7 +111,7 @@ export async function createBrowserISL(){
    const hands=[result.leftHandLandmarks,result.rightHandLandmarks].filter(Boolean);
    const detected=hands.length>0;
    if(!detected){
-    if(++misses>=12)buffer.length=0;
+    if(++misses>=12){buffer.length=0;stableCount=0;lastCandidate='';}
     return {name:null,status:'No hands detected by ISL AI',frames:buffer.length,hand_detected:false,hands};
    }
    misses=0;
@@ -107,14 +122,14 @@ export async function createBrowserISL(){
    const features=new Float32Array(5976);
    for(let i=0;i<24;i++)features.set(buffer[i],i*249);
    const score=classify(model,features);
-   // Require a stable prediction before generating words and speech.
-   // The held-out video confidence thresholds are not calibrated for live webcam data.
-   const eligible=score.confidence>=0.40&&score.margin>=0.05;
+   // Only emit text after the same label repeats across multiple
+   // independent model evaluations; prevent random gesture labels.
+   const eligible=score.confidence>=0.20&&score.margin>=0.03;
    stableCount=eligible?(score.candidate===lastCandidate?stableCount+1:1):0;
    lastCandidate=score.candidate;
-   const accepted=eligible&&stableCount>=3;
+   const accepted=eligible&&stableCount>=4;
    return {name:accepted?score.candidate:null,
-    status:accepted?'ISL recognized':eligible?'Checking sign consistency':'Low confidence – candidate only',
+    status:accepted?'ISL translated':eligible?'Confirming ISL sign':'Uncertain ISL prediction',
     ...score,stableCount,accepted,frames:24,hand_detected:true,hands};
   },
   reset(){buffer.length=0;misses=0;lastCandidate='';stableCount=0;},
